@@ -1,0 +1,66 @@
+plugins {
+    id 'java'
+}
+
+def gameSdk = files('libs/heroes_task_lib-1.0-SNAPSHOT.jar')
+
+dependencies {
+    compileOnly gameSdk
+    testImplementation gameSdk
+}
+
+sourceSets {
+    main.java.srcDirs = ['src']
+    test.java.srcDirs = ['tests']
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('jar', Jar) {
+    archiveFileName = 'obf.jar'
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+def algorithmTests = tasks.register('algorithmTests', JavaExec) {
+    group = 'verification'
+    description = 'Checks the four algorithms with the course SDK.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'programs.AlgorithmTests'
+}
+
+tasks.named('test') {
+    dependsOn algorithmTests
+    enabled = false
+}
+
+tasks.register('prepareReview', Copy) {
+    group = 'build'
+    description = 'Runs the checks and copies the plug-in JAR to dist.'
+    dependsOn tasks.named('check')
+    from tasks.named('jar')
+    into layout.projectDirectory.dir('dist')
+}
+
+tasks.register('verifyGameInstallation', JavaExec) {
+    group = 'verification'
+    description = 'Tests the installed replacement JAR with the official game loader.'
+    dependsOn tasks.named('compileTestJava')
+    mainClass = 'programs.OfficialGameTest'
+
+    doFirst {
+        def gameDir = providers.gradleProperty('gameDir').orNull
+        if (gameDir == null) {
+            throw new GradleException('Specify -PgameDir=<extracted Heroes directory>.')
+        }
+        def game = file("${gameDir}/Heroes Battle-1.0.0.jar")
+        if (!game.isFile() || !file("${gameDir}/jars/obf.jar").isFile()) {
+            throw new GradleException('The Heroes directory must contain the game and jars/obf.jar.')
+        }
+        workingDir game.parentFile
+        classpath = files(game, sourceSets.test.output)
+    }
+}
